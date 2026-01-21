@@ -118,8 +118,7 @@ def calc_line_width(line: str, text_font, emoji_font, stroke_width: int, draw) -
     total_width = 0
     for segment, is_emoji in split_text_and_emoji(line):
         font = emoji_font if is_emoji else text_font
-        sw = 0 if is_emoji else stroke_width
-        bbox = draw.textbbox((0, 0), segment, font=font, stroke_width=sw)
+        bbox = draw.textbbox((0, 0), segment, font=font, stroke_width=stroke_width)
         total_width += bbox[2] - bbox[0]
     return total_width
 
@@ -148,8 +147,7 @@ def create_depth_map(text: str, width: int, height: int, line_spacing: float = 1
         h = 0
         for segment, is_emoji in split_text_and_emoji(line):
             font = emoji_font if is_emoji else text_font
-            sw = 0 if is_emoji else stroke_width
-            bbox = draw.textbbox((0, 0), segment, font=font, stroke_width=sw)
+            bbox = draw.textbbox((0, 0), segment, font=font, stroke_width=stroke_width)
             h = max(h, bbox[3] - bbox[1])
             min_top_offset = min(min_top_offset, bbox[1])
         line_heights.append(h)
@@ -175,10 +173,9 @@ def create_depth_map(text: str, width: int, height: int, line_spacing: float = 1
         # Render each segment with appropriate font
         for segment, is_emoji in split_text_and_emoji(line):
             font = emoji_font if is_emoji else text_font
-            sw = 0 if is_emoji else stroke_width  # No stroke for emoji
-            draw.text((x, y), segment, fill=255, font=font, stroke_width=sw, stroke_fill=255)
+            draw.text((x, y), segment, fill=255, font=font, stroke_width=stroke_width, stroke_fill=255)
             # Advance x position
-            seg_bbox = draw.textbbox((0, 0), segment, font=font, stroke_width=sw)
+            seg_bbox = draw.textbbox((0, 0), segment, font=font, stroke_width=stroke_width)
             x += seg_bbox[2] - seg_bbox[0]
 
         y += line_step

@@ -58,7 +58,3 @@ img = generate_stereogram('HELLO.WORLD', 'dots')
 img.save('test_stereo.png')
 "
 ```
-
-## Implementation Plan
-
-See [PLAN.md](./PLAN.md) for the full implementation plan including architecture, algorithm details, and setup instructions.
