@@ -1,5 +1,7 @@
+import asyncio
 import hashlib
 import io
+from concurrent.futures import ThreadPoolExecutor
 
 from aiogram import Bot, Router
 from aiogram.types import (
@@ -13,11 +15,20 @@ from stereogram.generator import generate_stereogram
 from stereogram.patterns import PATTERNS
 
 router = Router()
+executor = ThreadPoolExecutor(max_workers=4)
 
 
 def get_query_hash(text: str) -> str:
     """Generate a short hash for cache key."""
     return hashlib.md5(text.encode()).hexdigest()[:12]
+
+
+def generate_image_bytes(text: str, pattern_key: str, seed: int) -> bytes:
+    """Generate stereogram and return as PNG bytes (runs in thread)."""
+    img = generate_stereogram(text, pattern_key, seed=seed)
+    img_bytes = io.BytesIO()
+    img.save(img_bytes, format="PNG")
+    return img_bytes.getvalue()
 
 
 @router.inline_query()
@@ -35,33 +46,33 @@ async def handle_inline_query(query: InlineQuery, bot: Bot) -> None:
 
     # Use text hash as seed for consistent results
     seed = int(get_query_hash(text), 16)
+    loop = asyncio.get_event_loop()
 
-    results = []
-    for pattern_key, (pattern_name, _) in PATTERNS.items():
-        # Generate stereogram
-        img = generate_stereogram(text, pattern_key, seed=seed)
+    # Generate all images in parallel (CPU-bound, use threads)
+    pattern_items = list(PATTERNS.items())
+    generate_tasks = [
+        loop.run_in_executor(executor, generate_image_bytes, text, key, seed)
+        for key, _ in pattern_items
+    ]
+    image_bytes_list = await asyncio.gather(*generate_tasks)
 
-        # Convert to bytes
-        img_bytes = io.BytesIO()
-        img.save(img_bytes, format="PNG")
-        img_bytes.seek(0)
-
-        # Upload to cache channel
+    # Upload all images in parallel
+    async def upload_image(pattern_key: str, pattern_name: str, img_bytes: bytes):
         photo = await bot.send_photo(
             chat_id=CACHE_CHANNEL_ID,
-            photo=BufferedInputFile(img_bytes.read(), filename=f"stereo_{pattern_key}.png"),
+            photo=BufferedInputFile(img_bytes, filename=f"stereo_{pattern_key}.png"),
+        )
+        return InlineQueryResultCachedPhoto(
+            id=f"{get_query_hash(text)}_{pattern_key}",
+            photo_file_id=photo.photo[-1].file_id,
+            title=f"Stereogram - {pattern_name}",
+            description=f"Hidden text: {text[:30]}{'...' if len(text) > 30 else ''}",
         )
 
-        # Get file_id from uploaded photo
-        file_id = photo.photo[-1].file_id
+    upload_tasks = [
+        upload_image(key, name, img_bytes)
+        for (key, (name, _)), img_bytes in zip(pattern_items, image_bytes_list)
+    ]
+    results = await asyncio.gather(*upload_tasks)
 
-        results.append(
-            InlineQueryResultCachedPhoto(
-                id=f"{get_query_hash(text)}_{pattern_key}",
-                photo_file_id=file_id,
-                title=f"Stereogram - {pattern_name}",
-                description=f"Hidden text: {text[:30]}{'...' if len(text) > 30 else ''}",
-            )
-        )
-
-    await query.answer(results, cache_time=300, is_personal=False)
+    await query.answer(list(results), cache_time=300, is_personal=False)

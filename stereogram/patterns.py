@@ -65,8 +65,8 @@ def subtle(width: int, height: int, seed: int | None = None) -> Image.Image:
 
 
 PATTERNS = {
-    "colorful": ("Colorful", colorful),
-    "dots": ("Random Dots", random_dots),
-    "subtle": ("Subtle", subtle),
     "grayscale": ("Grayscale", random_grayscale),
+    "dots": ("Random Dots", random_dots),
+    "colorful": ("Colorful", colorful),
+    "subtle": ("Subtle", subtle),
 }

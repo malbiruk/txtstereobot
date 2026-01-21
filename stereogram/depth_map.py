@@ -1,18 +1,19 @@
 import re
+
 from PIL import Image, ImageDraw, ImageFont
 
 # Regex to match emoji characters
 EMOJI_PATTERN = re.compile(
     "["
-    "\U0001F600-\U0001F64F"  # emoticons
-    "\U0001F300-\U0001F5FF"  # symbols & pictographs
-    "\U0001F680-\U0001F6FF"  # transport & map symbols
-    "\U0001F1E0-\U0001F1FF"  # flags
-    "\U00002702-\U000027B0"  # dingbats
-    "\U0001F900-\U0001F9FF"  # supplemental symbols
-    "\U0001FA00-\U0001FA6F"  # chess symbols
-    "\U0001FA70-\U0001FAFF"  # symbols extended
-    "\U00002600-\U000026FF"  # misc symbols
+    "\U0001f600-\U0001f64f"  # emoticons
+    "\U0001f300-\U0001f5ff"  # symbols & pictographs
+    "\U0001f680-\U0001f6ff"  # transport & map symbols
+    "\U0001f1e0-\U0001f1ff"  # flags
+    "\U00002702-\U000027b0"  # dingbats
+    "\U0001f900-\U0001f9ff"  # supplemental symbols
+    "\U0001fa00-\U0001fa6f"  # chess symbols
+    "\U0001fa70-\U0001faff"  # symbols extended
+    "\U00002600-\U000026ff"  # misc symbols
     "]+",
     flags=re.UNICODE,
 )
@@ -32,7 +33,7 @@ EMOJI_FONTS = [
 ]
 
 
-def find_font(size: int, emoji: bool = False) -> ImageFont.FreeTypeFont:
+def find_font(size: int, *, emoji: bool = False) -> ImageFont.FreeTypeFont:
     """Try to load a suitable font, falling back to default."""
     font_names = EMOJI_FONTS if emoji else TEXT_FONTS
     for name in font_names:
@@ -104,7 +105,7 @@ def split_text_and_emoji(text: str) -> list[tuple[str, bool]]:
     last_end = 0
     for match in EMOJI_PATTERN.finditer(text):
         if match.start() > last_end:
-            segments.append((text[last_end:match.start()], False))
+            segments.append((text[last_end : match.start()], False))
         segments.append((match.group(), True))
         last_end = match.end()
     if last_end < len(text):
