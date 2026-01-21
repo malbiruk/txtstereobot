@@ -1,6 +1,9 @@
 import asyncio
 import hashlib
 import io
+import logging
+import time
+from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 
 from aiogram import Bot, Router
@@ -14,52 +17,56 @@ from bot.config import CACHE_CHANNEL_ID
 from stereogram.generator import generate_stereogram
 from stereogram.patterns import PATTERNS
 
+logger = logging.getLogger(__name__)
+
 router = Router()
 executor = ThreadPoolExecutor(max_workers=4)
 
-# Cache: {text_hash: {pattern_key: file_id}}
-file_id_cache: dict[str, dict[str, str]] = {}
+file_id_cache: OrderedDict[str, dict[str, str]] = OrderedDict()
+FILE_ID_CACHE_MAX_SIZE = 1000
+
+pending_queries: dict[int, str] = {}
+DEBOUNCE_DELAY = 0.5
 
 
-def get_query_hash(text: str) -> str:
-    """Generate a short hash for cache key."""
+def normalize_text(text: str) -> str:
+    return text.strip().upper().replace(".", "\n").strip()
+
+
+def get_cache_key(text: str) -> str:
     return hashlib.md5(text.encode()).hexdigest()[:12]  # noqa: S324
 
 
 def generate_image_bytes(text: str, pattern_key: str, seed: int) -> bytes:
-    """Generate stereogram and return as PNG bytes (runs in thread)."""
     img = generate_stereogram(text, pattern_key, seed=seed)
-    img_bytes = io.BytesIO()
-    img.save(img_bytes, format="PNG")
-    return img_bytes.getvalue()
+    buffer = io.BytesIO()
+    img.save(buffer, format="PNG")
+    return buffer.getvalue()
 
 
 @router.inline_query()
 async def handle_inline_query(query: InlineQuery, bot: Bot) -> None:
-    """Handle inline queries by generating stereograms."""
-    text = query.query.strip().upper()  # Auto-capitalize for better 3D readability
+    text = normalize_text(query.query)
+    user_id = query.from_user.id
+    query_id = query.id
 
     if not text:
-        await query.answer(
-            [],
-            cache_time=1,
-            is_personal=True,
-        )
+        await query.answer([], cache_time=1, is_personal=True)
         return
 
-    text_hash = get_query_hash(text)
-    seed = int(text_hash, 16)
+    cache_key = get_cache_key(text)
+    seed = int(cache_key, 16)
     pattern_items = list(PATTERNS.items())
 
-    # Check cache
-    if text_hash in file_id_cache:
-        cached = file_id_cache[text_hash]
+    if cache_key in file_id_cache:
+        file_id_cache.move_to_end(cache_key)
+        cached = file_id_cache[cache_key]
         results = [
             InlineQueryResultCachedPhoto(
-                id=f"{text_hash}_{key}",
+                id=f"{cache_key}_{key}",
                 photo_file_id=cached[key],
                 title=f"Stereogram - {name}",
-                description=f"Hidden text: {text[:30]}{'...' if len(text) > 30 else ''}",
+                description=f"Hidden: {text[:30]}{'...' if len(text) > 30 else ''}",
             )
             for key, (name, _) in pattern_items
             if key in cached
@@ -68,33 +75,58 @@ async def handle_inline_query(query: InlineQuery, bot: Bot) -> None:
             await query.answer(results, cache_time=300, is_personal=False)
             return
 
-    # Generate all images in parallel
+    pending_queries[user_id] = query_id
+    await asyncio.sleep(DEBOUNCE_DELAY)
+
+    if pending_queries.get(user_id) != query_id:
+        return
+
+    t0 = time.perf_counter()
     loop = asyncio.get_event_loop()
-    generate_tasks = [
+    tasks = [
         loop.run_in_executor(executor, generate_image_bytes, text, key, seed)
         for key, _ in pattern_items
     ]
-    image_bytes_list = await asyncio.gather(*generate_tasks)
+    image_bytes_list = await asyncio.gather(*tasks)
+    logger.info(f"Generation: {(time.perf_counter() - t0) * 1000:.0f}ms")
 
-    # Upload sequentially to avoid flood control
-    results = []
-    file_id_cache[text_hash] = {}
+    if pending_queries.get(user_id) != query_id:
+        logger.info("Aborting stale query after generation")
+        return
 
-    for (key, (name, _)), img_bytes in zip(pattern_items, image_bytes_list):
+    while len(file_id_cache) >= FILE_ID_CACHE_MAX_SIZE:
+        file_id_cache.popitem(last=False)
+
+    async def upload(key: str, name: str, data: bytes) -> tuple[str, str, str]:
         photo = await bot.send_photo(
             chat_id=CACHE_CHANNEL_ID,
-            photo=BufferedInputFile(img_bytes, filename=f"stereo_{key}.png"),
+            photo=BufferedInputFile(data, filename=f"stereo_{key}.png"),
         )
-        file_id = photo.photo[-1].file_id
-        file_id_cache[text_hash][key] = file_id
+        return key, name, photo.photo[-1].file_id
 
+    t1 = time.perf_counter()
+    upload_results = await asyncio.gather(
+        *[
+            upload(key, name, data)
+            for (key, (name, _)), data in zip(pattern_items, image_bytes_list)
+        ],
+    )
+    logger.info(f"Upload: {(time.perf_counter() - t1) * 1000:.0f}ms")
+
+    file_id_cache[cache_key] = {}
+    results = []
+    for key, name, file_id in upload_results:
+        file_id_cache[cache_key][key] = file_id
         results.append(
             InlineQueryResultCachedPhoto(
-                id=f"{text_hash}_{key}",
+                id=f"{cache_key}_{key}",
                 photo_file_id=file_id,
                 title=f"Stereogram - {name}",
-                description=f"Hidden text: {text[:30]}{'...' if len(text) > 30 else ''}",
+                description=f"Hidden: {text[:30]}{'...' if len(text) > 30 else ''}",
             ),
         )
+
+    if pending_queries.get(user_id) == query_id:
+        pending_queries.pop(user_id, None)
 
     await query.answer(results, cache_time=300, is_personal=False)
