@@ -1,0 +1,11 @@
+[project]
+name = "text-to-stereo-tg-bot"
+version = "0.1.0"
+description = "Telegram inline bot that generates autostereogram (Magic Eye) images from text"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "aiogram>=3.24.0",
+    "pillow>=12.1.0",
+    "python-dotenv>=1.2.1",
+]
