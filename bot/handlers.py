@@ -23,7 +23,7 @@ def get_query_hash(text: str) -> str:
 @router.inline_query()
 async def handle_inline_query(query: InlineQuery, bot: Bot) -> None:
     """Handle inline queries by generating stereograms."""
-    text = query.query.strip()
+    text = query.query.strip().upper()  # Auto-capitalize for better 3D readability
 
     if not text:
         await query.answer(

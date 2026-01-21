@@ -1,4 +1,5 @@
 import random
+
 from PIL import Image
 
 
@@ -64,8 +65,8 @@ def subtle(width: int, height: int, seed: int | None = None) -> Image.Image:
 
 
 PATTERNS = {
-    "dots": ("Random Dots", random_dots),
-    "grayscale": ("Grayscale", random_grayscale),
     "colorful": ("Colorful", colorful),
+    "dots": ("Random Dots", random_dots),
     "subtle": ("Subtle", subtle),
+    "grayscale": ("Grayscale", random_grayscale),
 }
