@@ -123,8 +123,12 @@ def calc_line_width(line: str, text_font, emoji_font, stroke_width: int, draw) -
     return total_width
 
 
-def create_depth_map(text: str, width: int, height: int, line_spacing: float = 1.3) -> Image.Image:
-    """Render text as a depth map (white text on black background)."""
+def create_depth_map(text: str, width: int, height: int, line_spacing: float = 1.3) -> tuple[Image.Image, int]:
+    """Render text as a depth map (white text on black background).
+
+    Returns:
+        Tuple of (depth_map_image, font_size)
+    """
     # Replace dots with newlines as per spec
     text = text.replace(".", "\n").strip()
 
@@ -180,4 +184,4 @@ def create_depth_map(text: str, width: int, height: int, line_spacing: float = 1
 
         y += line_step
 
-    return img
+    return img, font_size
