@@ -5,8 +5,8 @@ from stereogram.patterns import PATTERNS
 
 IMAGE_WIDTH = 800
 IMAGE_HEIGHT = 600
-STRIP_WIDTH = IMAGE_WIDTH // 8
-MAX_SHIFT = STRIP_WIDTH // 2  # Increased for stronger 3D effect
+STRIP_WIDTH = IMAGE_WIDTH // 8  # 100px
+MAX_SHIFT = STRIP_WIDTH * 8 // 100  # 8% of strip width - minimal artifacts
 
 
 def generate_stereogram(

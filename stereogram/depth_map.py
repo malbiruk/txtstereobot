@@ -62,8 +62,8 @@ def create_depth_map(text: str, width: int, height: int) -> Image.Image:
     font_size = fit_text_size(text, width, height)
     font = find_font(font_size)
 
-    # Add stroke to make text bolder
-    stroke_width = max(2, font_size // 25)
+    # Moderate stroke - balance between edge definition and shape visibility
+    stroke_width = max(1, font_size // 40)
 
     # Calculate full text bounding box for proper centering
     lines = text.split("\n")
