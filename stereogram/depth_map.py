@@ -142,6 +142,7 @@ def create_depth_map(text: str, width: int, height: int, line_spacing: float = 1
     # Calculate full text bounding box for proper centering
     lines = text.split("\n")
     line_heights = []
+    min_top_offset = float("inf")
     for line in lines:
         # Get max height from both fonts for this line
         h = 0
@@ -150,14 +151,16 @@ def create_depth_map(text: str, width: int, height: int, line_spacing: float = 1
             sw = 0 if is_emoji else stroke_width
             bbox = draw.textbbox((0, 0), segment, font=font, stroke_width=sw)
             h = max(h, bbox[3] - bbox[1])
+            min_top_offset = min(min_top_offset, bbox[1])
         line_heights.append(h)
 
     base_line_height = max(line_heights) if line_heights else 0
     line_step = int(base_line_height * line_spacing)
     total_height = line_step * (len(lines) - 1) + base_line_height
+    min_top_offset = min_top_offset if min_top_offset != float("inf") else 0
 
-    # Center vertically
-    y = (height - total_height) // 2
+    # Center vertically (subtract top offset since bbox[1] is positive when glyph starts below anchor)
+    y = (height - total_height) // 2 - min_top_offset
 
     # Center text in safe area (offset from left to avoid first strip)
     safe_area_left = 110
