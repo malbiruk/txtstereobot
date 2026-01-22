@@ -7,10 +7,12 @@ from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 
 from aiogram import Bot, Router
+from aiogram.filters import Command
 from aiogram.types import (
     BufferedInputFile,
     InlineQuery,
     InlineQueryResultCachedPhoto,
+    Message,
 )
 
 from bot.config import CACHE_CHANNEL_ID
@@ -42,6 +44,26 @@ def generate_image_bytes(text: str, pattern_key: str, seed: int) -> bytes:
     buffer = io.BytesIO()
     img.save(buffer, format="PNG")
     return buffer.getvalue()
+
+
+START_MESSAGE = """
+Magic Eye Stereogram Generator
+
+Type @txtstereobot followed by your text in any chat.
+
+Tips:
+- Use dots for new lines: hello. world
+- Short lines work better than long ones (1-6 lines ideal)
+- Emojis supported
+- Auto-capitalized
+
+Example: @txtstereobot LOOK. INTO. MY. EYES
+""".strip()
+
+
+@router.message(Command("start"))
+async def handle_start(message: Message) -> None:
+    await message.answer(START_MESSAGE)
 
 
 @router.inline_query()
