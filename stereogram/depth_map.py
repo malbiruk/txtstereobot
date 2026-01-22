@@ -1,8 +1,8 @@
 import re
+from functools import lru_cache
 
 from PIL import Image, ImageDraw, ImageFont
 
-# Regex to match emoji characters
 EMOJI_PATTERN = re.compile(
     "["
     "\U0001f600-\U0001f64f"  # emoticons
@@ -18,7 +18,6 @@ EMOJI_PATTERN = re.compile(
     flags=re.UNICODE,
 )
 
-# Font paths
 TEXT_FONTS = [
     "/usr/share/fonts/google-noto-vf/NotoSans[wght].ttf",
     "/usr/share/fonts/google-noto-vf/NotoSans-Regular.ttf",
@@ -33,15 +32,37 @@ EMOJI_FONTS = [
 ]
 
 
+@lru_cache(maxsize=32)
 def find_font(size: int, *, emoji: bool = False) -> ImageFont.FreeTypeFont:
-    """Try to load a suitable font, falling back to default."""
-    font_names = EMOJI_FONTS if emoji else TEXT_FONTS
-    for name in font_names:
+    font_paths = EMOJI_FONTS if emoji else TEXT_FONTS
+    for path in font_paths:
         try:
-            return ImageFont.truetype(name, size)
+            return ImageFont.truetype(path, size)
         except OSError:
             continue
     return ImageFont.load_default(size)
+
+
+def split_text_and_emoji(text: str) -> list[tuple[str, bool]]:
+    segments = []
+    last_end = 0
+    for match in EMOJI_PATTERN.finditer(text):
+        if match.start() > last_end:
+            segments.append((text[last_end : match.start()], False))
+        segments.append((match.group(), True))
+        last_end = match.end()
+    if last_end < len(text):
+        segments.append((text[last_end:], False))
+    return segments if segments else [(text, False)]
+
+
+def measure_line(line: str, text_font, emoji_font, stroke_width: int, draw) -> int:
+    total = 0
+    for segment, is_emoji in split_text_and_emoji(line):
+        font = emoji_font if is_emoji else text_font
+        bbox = draw.textbbox((0, 0), segment, font=font, stroke_width=stroke_width)
+        total += bbox[2] - bbox[0]
+    return total
 
 
 def fit_text_size(
@@ -53,17 +74,9 @@ def fit_text_size(
     margin_y: int = 20,
     line_spacing: float = 1.3,
 ) -> int:
-    """Find the largest font size that fits text within bounds.
-
-    margin_left: left margin (default 110 to avoid first strip in stereogram)
-    margin_right: right margin (20 for emoji space)
-    margin_y: vertical margin
-    line_spacing: multiplier for space between lines
-    """
     available_width = max_width - margin_left - margin_right
     available_height = max_height - 2 * margin_y
 
-    # Binary search for optimal font size
     low, high = 10, 200
     best_size = low
 
@@ -72,7 +85,6 @@ def fit_text_size(
         text_font = find_font(mid, emoji=False)
         emoji_font = find_font(mid, emoji=True)
 
-        # For multiline, measure each line considering both fonts
         lines = text.split("\n")
         max_line_width = 0
         max_line_height = 0
@@ -99,55 +111,29 @@ def fit_text_size(
     return best_size
 
 
-def split_text_and_emoji(text: str) -> list[tuple[str, bool]]:
-    """Split text into segments of (content, is_emoji)."""
-    segments = []
-    last_end = 0
-    for match in EMOJI_PATTERN.finditer(text):
-        if match.start() > last_end:
-            segments.append((text[last_end : match.start()], False))
-        segments.append((match.group(), True))
-        last_end = match.end()
-    if last_end < len(text):
-        segments.append((text[last_end:], False))
-    return segments if segments else [(text, False)]
-
-
-def calc_line_width(line: str, text_font, emoji_font, stroke_width: int, draw) -> int:
-    """Calculate line width considering both text and emoji fonts."""
-    total_width = 0
-    for segment, is_emoji in split_text_and_emoji(line):
-        font = emoji_font if is_emoji else text_font
-        bbox = draw.textbbox((0, 0), segment, font=font, stroke_width=stroke_width)
-        total_width += bbox[2] - bbox[0]
-    return total_width
-
-
-def create_depth_map(text: str, width: int, height: int, line_spacing: float = 1.3) -> tuple[Image.Image, int]:
+def create_depth_map(
+    text: str,
+    width: int,
+    height: int,
+    line_spacing: float = 1.3,
+) -> tuple[Image.Image, int]:
     """Render text as a depth map (white text on black background).
 
-    Returns:
-        Tuple of (depth_map_image, font_size)
+    Note: text should already be normalized (uppercase, dots→newlines) by caller.
     """
-    # Replace dots with newlines as per spec
-    text = text.replace(".", "\n").strip()
-
-    img = Image.new("L", (width, height), 0)  # Black background
+    img = Image.new("L", (width, height), 0)
     draw = ImageDraw.Draw(img)
 
     font_size = fit_text_size(text, width, height, line_spacing=line_spacing)
     text_font = find_font(font_size, emoji=False)
     emoji_font = find_font(font_size, emoji=True)
-
-    # Stroke for bolder text - helps with 3D visibility
     stroke_width = max(2, font_size // 30)
 
-    # Calculate full text bounding box for proper centering
     lines = text.split("\n")
     line_heights = []
     min_top_offset = float("inf")
+
     for line in lines:
-        # Get max height from both fonts for this line
         h = 0
         for segment, is_emoji in split_text_and_emoji(line):
             font = emoji_font if is_emoji else text_font
@@ -161,26 +147,28 @@ def create_depth_map(text: str, width: int, height: int, line_spacing: float = 1
     total_height = line_step * (len(lines) - 1) + base_line_height
     min_top_offset = min_top_offset if min_top_offset != float("inf") else 0
 
-    # Center vertically (subtract top offset since bbox[1] is positive when glyph starts below anchor)
     y = (height - total_height) // 2 - min_top_offset
 
-    # Center text in safe area (offset from left to avoid first strip)
-    safe_area_left = 110
-    safe_area_right = 20  # Increased right margin for emoji
-    safe_area_width = width - safe_area_left - safe_area_right
+    safe_left = 110
+    safe_right = 20
+    safe_width = width - safe_left - safe_right
 
     for line in lines:
-        # Calculate line width considering both fonts
-        line_width = calc_line_width(line, text_font, emoji_font, stroke_width, draw)
-        x = safe_area_left + (safe_area_width - line_width) // 2
+        line_width = measure_line(line, text_font, emoji_font, stroke_width, draw)
+        x = safe_left + (safe_width - line_width) // 2
 
-        # Render each segment with appropriate font
         for segment, is_emoji in split_text_and_emoji(line):
             font = emoji_font if is_emoji else text_font
-            draw.text((x, y), segment, fill=255, font=font, stroke_width=stroke_width, stroke_fill=255)
-            # Advance x position
-            seg_bbox = draw.textbbox((0, 0), segment, font=font, stroke_width=stroke_width)
-            x += seg_bbox[2] - seg_bbox[0]
+            draw.text(
+                (x, y),
+                segment,
+                fill=255,
+                font=font,
+                stroke_width=stroke_width,
+                stroke_fill=255,
+            )
+            bbox = draw.textbbox((0, 0), segment, font=font, stroke_width=stroke_width)
+            x += bbox[2] - bbox[0]
 
         y += line_step
 

@@ -1,67 +1,58 @@
-import random
-
+import numpy as np
+from numpy.random import PCG64, Generator
 from PIL import Image
+
+
+def _make_rng(seed: int | None) -> Generator:
+    return np.random.default_rng(PCG64(seed))
 
 
 def random_dots(width: int, height: int, seed: int | None = None) -> Image.Image:
     """Classic random colored dots pattern."""
-    if seed is not None:
-        random.seed(seed)
-    img = Image.new("RGB", (width, height))
-    pixels = img.load()
-    for y in range(height):
-        for x in range(width):
-            pixels[x, y] = (
-                random.randint(0, 255),
-                random.randint(0, 255),
-                random.randint(0, 255),
-            )
-    return img
+    rng = _make_rng(seed)
+    pixels = rng.integers(0, 256, (height, width, 3), dtype=np.uint8)
+    return Image.fromarray(pixels)
 
 
 def random_grayscale(width: int, height: int, seed: int | None = None) -> Image.Image:
     """Grayscale noise pattern."""
-    if seed is not None:
-        random.seed(seed)
-    img = Image.new("RGB", (width, height))
-    pixels = img.load()
-    for y in range(height):
-        for x in range(width):
-            v = random.randint(0, 255)
-            pixels[x, y] = (v, v, v)
-    return img
+    rng = _make_rng(seed)
+    gray = rng.integers(0, 256, (height, width), dtype=np.uint8)
+    pixels = np.stack([gray, gray, gray], axis=-1)
+    return Image.fromarray(pixels)
 
 
 def colorful(width: int, height: int, seed: int | None = None) -> Image.Image:
     """Vibrant saturated colors pattern."""
-    if seed is not None:
-        random.seed(seed)
-    img = Image.new("RGB", (width, height))
-    pixels = img.load()
-    for y in range(height):
-        for x in range(width):
-            # Pick one channel to be low, others high for saturation
-            channels = [random.randint(180, 255), random.randint(180, 255), random.randint(0, 75)]
-            random.shuffle(channels)
-            pixels[x, y] = tuple(channels)
-    return img
+    rng = _make_rng(seed)
+    pixels = np.zeros((height, width, 3), dtype=np.uint8)
+
+    high1 = rng.integers(180, 256, (height, width), dtype=np.uint8)
+    high2 = rng.integers(180, 256, (height, width), dtype=np.uint8)
+    low = rng.integers(0, 76, (height, width), dtype=np.uint8)
+
+    # Randomly assign which channel gets the low value
+    channel_choice = rng.integers(0, 3, (height, width))
+
+    for c in range(3):
+        is_low = channel_choice == c
+        is_high1 = channel_choice == (c + 1) % 3
+        pixels[:, :, c] = np.where(is_low, low, np.where(is_high1, high1, high2))
+
+    return Image.fromarray(pixels)
 
 
 def subtle(width: int, height: int, seed: int | None = None) -> Image.Image:
     """Muted tones for easier viewing."""
-    if seed is not None:
-        random.seed(seed)
-    img = Image.new("RGB", (width, height))
-    pixels = img.load()
-    for y in range(height):
-        for x in range(width):
-            base = random.randint(100, 180)
-            pixels[x, y] = (
-                base + random.randint(-20, 20),
-                base + random.randint(-20, 20),
-                base + random.randint(-20, 20),
-            )
-    return img
+    rng = _make_rng(seed)
+    base = rng.integers(100, 181, (height, width), dtype=np.int16)
+
+    pixels = np.zeros((height, width, 3), dtype=np.uint8)
+    for c in range(3):
+        offset = rng.integers(-20, 21, (height, width), dtype=np.int16)
+        pixels[:, :, c] = np.clip(base + offset, 0, 255).astype(np.uint8)
+
+    return Image.fromarray(pixels)
 
 
 PATTERNS = {

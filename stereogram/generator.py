@@ -58,8 +58,3 @@ def generate_stereogram(
         result[:, x] = result[rows, source_x]
 
     return Image.fromarray(result)
-
-
-def generate_all_patterns(text: str, seed: int | None = None) -> dict[str, Image.Image]:
-    """Generate stereograms for all available patterns."""
-    return {key: generate_stereogram(text, key, seed) for key in PATTERNS}
