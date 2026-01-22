@@ -2,6 +2,8 @@
 
 Telegram inline bot that generates autostereogram (Magic Eye) images with hidden 3D text.
 
+**[Try it live → @txtstereobot](https://t.me/txtstereobot)**
+
 ## Usage
 
 Type `@yourbotname hello world` in any Telegram chat. Use dots (`.`) for line breaks:
